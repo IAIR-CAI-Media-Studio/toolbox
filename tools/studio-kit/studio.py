@@ -341,7 +341,9 @@ def dispatch(ident: str, agent: str="codex"):
                     Path(tmp,"request.txt").write_text(job["note"],encoding="utf8")
                     if job["template"]: Path(tmp,"template.html").write_text(core.load("templates",job["template"],"template.html"),encoding="utf8")
                     dsh_cmd=[binary]
-                    shim=Path(binary).parent/"node_modules/@deepseek-ai/dsh/lib/bin.js"
+                    bin_dir=Path(binary).parent
+                    modules=bin_dir.parent if bin_dir.name==".bin" else bin_dir/"node_modules"
+                    shim=modules/"@deepseek-ai/dsh/lib/bin.js"
                     if Path(binary).suffix.lower()==".cmd" and shim.is_file() and shutil.which("node"):
                         dsh_cmd=[shutil.which("node"),str(shim)]
                     args=[*dsh_cmd,"--profile","headless","工作目录为 "+tmp+"。读取此目录的 request.txt 并修改 source.html，如存在 template.html，以其组件重新构建全文，把 source.html 的文字与配图逐项填入新组件；清除样本文字与照片，不沿用旧正文只改色。将完整成稿写入 result.html，保留 main#article 和 title。"]
@@ -364,7 +366,10 @@ def dispatch(ident: str, agent: str="codex"):
                 if archive.task(core.ROOT,ident)["result"]: state="已完成"
                 elif agent=="dsh" and code:
                     state=f"DSH 退出（{code}），请查看执行记录"
-                    if b"dsh-sandbox-local" in log.read_bytes()[-16000:]:
+                    diagnostic=log.read_bytes()[-16000:]
+                    if b"MISSING_CREDENTIAL" in diagnostic:
+                        state="DSH 缺少模型凭据，请为后台运行环境配置 API Key"
+                    elif b"dsh-sandbox-local" in diagnostic:
                         state="DSH 本地沙箱插件启动失败，请查看执行记录"
         except (RuntimeError,ValueError,OSError,subprocess.TimeoutExpired) as exc:
             with (core.ROOT/"run-logs"/(ident+".log")).open("ab") as out: out.write(str(exc).encode("utf8","replace"))
