@@ -221,6 +221,23 @@ def restore(doc: str,n: int,parent: int):
     return archive.commit(core.ROOT,doc,parent,v["article"],v["title"],f"恢复 v{n}",force=True)
 
 
+@app.post("/api/version-action/{doc}/{n}/{action}")
+def version_action(doc: str,n: int,action: str):
+    with archive.store(core.ROOT) as db:
+        row=db.execute("SELECT head FROM docs JOIN versions ON docs.id=versions.doc WHERE doc=? AND n=?",(doc,n)).fetchone()
+        if not row: raise HTTPException(404)
+        if action=="recover":
+            db.execute("DELETE FROM trash WHERE doc=? AND n=?",(doc,n))
+        elif action=="delete":
+            if row[0]==n:
+                other=db.execute("SELECT MAX(n) FROM versions v WHERE doc=? AND n!=? AND NOT EXISTS (SELECT 1 FROM trash t WHERE t.doc=v.doc AND t.n=v.n)",(doc,n)).fetchone()[0]
+                if other is None: raise HTTPException(409,"请至少保留一个版本")
+                db.execute("UPDATE docs SET head=? WHERE id=?",(other,doc))
+            db.execute("INSERT OR IGNORE INTO trash VALUES(?,?)",(doc,n))
+        else: raise HTTPException(404)
+    return {"ok":True}
+
+
 class EditRequest(BaseModel):
     doc: str
     base: int
@@ -284,7 +301,7 @@ def open_agent_terminal(agent: str):
     if kit.REMOTE or os.name!="nt" or not kit.agent_binary(agent):
         raise ValueError("此部署未启用桌面终端，请配置终端链接或使用文稿请求")
     core.ROOT.mkdir(parents=True,exist_ok=True)
-    subprocess.Popen([os.environ.get("COMSPEC","cmd.exe"),"/d","/k",kit.agent_binary(agent)],cwd=core.ROOT,creationflags=subprocess.CREATE_NEW_CONSOLE)
+    subprocess.Popen([os.environ.get("COMSPEC","cmd.exe"),"/d","/k",kit.agent_binary(agent),*(["web"] if agent=="dsh" else [])],cwd=core.ROOT,creationflags=subprocess.CREATE_NEW_CONSOLE)
     return {"opened":True}
 
 
@@ -323,7 +340,11 @@ def dispatch(ident: str, agent: str="codex"):
                     Path(tmp,"source.html").write_text(source,encoding="utf8")
                     Path(tmp,"request.txt").write_text(job["note"],encoding="utf8")
                     if job["template"]: Path(tmp,"template.html").write_text(core.load("templates",job["template"],"template.html"),encoding="utf8")
-                    args=[binary,"--profile","headless","读取当前目录的 request.txt 并修改 source.html，如存在 template.html，以其组件重新构建全文，把 source.html 的文字与配图逐项填入新组件；清除样本文字与照片，不沿用旧正文只改色。将完整成稿写入 result.html，保留 main#article 和 title。"]
+                    dsh_cmd=[binary]
+                    shim=Path(binary).parent/"node_modules/@deepseek-ai/dsh/lib/bin.js"
+                    if Path(binary).suffix.lower()==".cmd" and shim.is_file() and shutil.which("node"):
+                        dsh_cmd=[shutil.which("node"),str(shim)]
+                    args=[*dsh_cmd,"--profile","headless","工作目录为 "+tmp+"。读取此目录的 request.txt 并修改 source.html，如存在 template.html，以其组件重新构建全文，把 source.html 的文字与配图逐项填入新组件；清除样本文字与照片，不沿用旧正文只改色。将完整成稿写入 result.html，保留 main#article 和 title。"]
                     prompt=""
                 log=core.ROOT/"run-logs"/(ident+".log")
                 log.parent.mkdir(exist_ok=True)
@@ -341,6 +362,10 @@ def dispatch(ident: str, agent: str="codex"):
                         saved=save(Article(title=doc.title.get_text(strip=True),html=doc.main.decode_contents()))
                         core.finish_edit_request(ident,saved["id"],"DSH 修改")
                 if archive.task(core.ROOT,ident)["result"]: state="已完成"
+                elif agent=="dsh" and code:
+                    state=f"DSH 退出（{code}），请查看执行记录"
+                    if b"dsh-sandbox-local" in log.read_bytes()[-16000:]:
+                        state="DSH 本地沙箱插件启动失败，请查看执行记录"
         except (RuntimeError,ValueError,OSError,subprocess.TimeoutExpired) as exc:
             with (core.ROOT/"run-logs"/(ident+".log")).open("ab") as out: out.write(str(exc).encode("utf8","replace"))
             state="启动失败或超时，可重试"

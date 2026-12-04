@@ -1,6 +1,6 @@
 'use strict';
 let activeDoc='',baseVersion=0,templateId='',templateGoods=null,requestedTemplate='',idleSave,chain=Promise.resolve(),docRows=[];
-function badge(){document.getElementById('ref').textContent=activeDoc?activeDoc+' · v'+baseVersion:''}
+function badge(){refreshVersions().catch(e=>toast(e.message));document.getElementById('ref').textContent=activeDoc?activeDoc+' · v'+baseVersion:''}
 function track(stage,force=false){
  const draft=state(),id=activeDoc;
  const action=chain.then(async()=>{

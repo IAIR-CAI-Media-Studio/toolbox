@@ -15,6 +15,7 @@ def store(root):
         CREATE TABLE IF NOT EXISTS versions(doc TEXT,n INTEGER,parent INTEGER,article TEXT,title TEXT,
         stage TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(doc,n));
         CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,doc TEXT,base INTEGER,note TEXT,template TEXT,result INTEGER);
+        CREATE TABLE IF NOT EXISTS trash(doc TEXT,n INTEGER,PRIMARY KEY(doc,n));
         CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,state TEXT);
         """)
         db.execute("BEGIN IMMEDIATE")
@@ -42,7 +43,8 @@ def revision(root,doc,n=0):
 def history(root,doc):
     with store(root) as db:
         return {"head":db.execute("SELECT head FROM docs WHERE id=?",(doc,)).fetchone()[0],
-                "versions":[dict(r) for r in db.execute("SELECT * FROM versions WHERE doc=? ORDER BY n DESC",(doc,))],
+                "versions":[dict(r) for r in db.execute("SELECT * FROM versions WHERE doc=? AND NOT EXISTS (SELECT 1 FROM trash t WHERE t.doc=versions.doc AND t.n=versions.n) ORDER BY n DESC",(doc,))],
+                "trash":[dict(r) for r in db.execute("SELECT v.n,v.stage FROM versions v JOIN trash USING(doc,n) WHERE doc=? ORDER BY n DESC",(doc,))],
                 "requests":[dict(r) for r in db.execute("SELECT jobs.*,runs.state FROM jobs LEFT JOIN runs USING(id) WHERE doc=? ORDER BY jobs.rowid DESC",(doc,))]}
 
 

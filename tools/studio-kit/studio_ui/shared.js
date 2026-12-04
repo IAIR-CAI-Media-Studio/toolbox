@@ -46,3 +46,14 @@ function sessionShelf(){
  async function poll(){try{jobs=await request('/api/sessions');const signature=JSON.stringify(jobs);if(signature!==last){last=signature;paint()}const waiting=jobs.filter(j=>j.token);if(!waiting.length)alert.hidden=true;for(const j of waiting){const k='approval-seen:'+j.token;if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,'1');notify(j)}}}catch(e){toggle.title=e.message}setTimeout(poll,2300)}paint();poll();
 }
 sessionShelf();
+
+function contextActions(x,y,items){
+ document.getElementById('contextActions')?.remove();
+ const menu=document.createElement('div');menu.id='contextActions';menu.setAttribute('role','menu');document.body.append(menu);
+ const close=()=>{menu.remove();document.removeEventListener('pointerdown',outside,true);window.removeEventListener('blur',close)};
+ const outside=e=>{if(!menu.contains(e.target))close()};
+ for(const [text,fn] of items){const b=actionButton(text,async()=>{close();await fn()});b.setAttribute('role','menuitem');menu.append(b)}
+ menu.style.left=Math.max(2,Math.min(x,innerWidth-menu.offsetWidth-4))+'px';menu.style.top=Math.max(2,Math.min(y,innerHeight-menu.offsetHeight-4))+'px';
+ menu.onkeydown=e=>{if(e.key==='Escape')close();if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const buttons=[...menu.children];buttons[(buttons.indexOf(document.activeElement)+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus()}};
+ document.addEventListener('pointerdown',outside,true);window.addEventListener('blur',close);menu.firstElementChild.focus()
+}

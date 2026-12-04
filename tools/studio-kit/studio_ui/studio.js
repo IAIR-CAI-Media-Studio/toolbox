@@ -14,7 +14,7 @@ function remember(){let sel=doc().getSelection();if(sel.rangeCount && body().con
 function restore(){frame.contentWindow.focus();let sel=doc().getSelection();if(!range||!body().contains(range.commonAncestorContainer)){range=doc().createRange();range.selectNodeContents(body());range.collapse(false)}sel.removeAllRanges();sel.addRange(range)}
 function pick(img){if(selected)selected.removeAttribute('data-picked');selected=img;if(img)img.setAttribute('data-picked','');$('pickLabel').firstChild.textContent=img?'替换选中图片':'插入图片'}
 async function mount(value){observer?.disconnect();selected=null;range=null;$('title').value=value.title;$('width').value=['360','390','430'].includes(String(value.width))?value.width:390;size();
- await new Promise(resolve=>{frame.onload=resolve;const parsed=new DOMParser().parseFromString(value.html,'text/html'),pageRoot=parsed.body.firstElementChild;const wrapped=parsed.body.children.length===1 && pageRoot?.hasAttribute('data-jiantai-page');$('gutter').value=wrapped?parseInt(pageRoot.style.paddingRight)||0:18;frame.srcdoc=shell(wrapped?pageRoot.innerHTML:value.html)});const b=body();b.contentEditable='true';b.style.padding='0 '+$('gutter').value+'px';doc().execCommand('defaultParagraphSeparator',false,'p');
+ await new Promise(resolve=>{frame.onload=resolve;const parsed=new DOMParser().parseFromString(value.html,'text/html'),pageRoot=parsed.body.firstElementChild;const wrapped=parsed.body.children.length===1 && pageRoot?.hasAttribute('data-jiantai-page');$('gutter').value=wrapped?parseInt(pageRoot.style.paddingRight)||0:18;frame.srcdoc=shell(wrapped?pageRoot.innerHTML:value.html)});const b=body();b.addEventListener('contextmenu',editorMenu);b.contentEditable='true';b.style.padding='0 '+$('gutter').value+'px';doc().execCommand('defaultParagraphSeparator',false,'p');
  doc().addEventListener('selectionchange',remember);b.addEventListener('click',e=>{e.preventDefault();pick(e.target.closest('img'));remember()});
  b.addEventListener('input',changed);b.addEventListener('paste',e=>{e.preventDefault();doc().execCommand('insertText',false,e.clipboardData.getData('text/plain'))});
  b.addEventListener('drop',e=>e.preventDefault());observer=new ResizeObserver(()=>{if(!reviewing)frame.style.height=Math.ceil(b.getBoundingClientRect().height+4)+'px'});observer.observe(b);pick(null);outline();edit()}
@@ -55,3 +55,34 @@ $('block').onchange=sample;$('insertBlock').onclick=()=>{const wrap=templateDoc.
 $('newDoc').onclick=()=>$('fresh').showModal();$('confirmNew').onclick=run(async()=>{await switchDraft({title:'未命名图文',html:'<section><p>在这里开始写作。</p></section>'});$('fresh').close()});
 $('import').onchange=run(async e=>{const f=e.target.files[0];if(!f)return;e.target.value='';if(f.size>24000000)throw Error('HTML 文件超过 24 MB');const d=new DOMParser().parseFromString(await f.text(),'text/html');d.querySelectorAll('script,style,iframe,object,embed,form,meta,base,link,button').forEach(n=>n.remove());d.querySelectorAll('*').forEach(n=>[...n.attributes].forEach(a=>{if(a.name.startsWith('on'))n.removeAttribute(a.name)}));await switchDraft({title:d.title||f.name,html:(d.querySelector('#article')||d.body).innerHTML})});
 run(init)();
+
+let versionListKey='';
+async function refreshVersions(){const k=activeDoc+'/'+baseVersion;if(!activeDoc||k===versionListKey)return;
+ const h=await request('/api/history/'+activeDoc);if(k!==activeDoc+'/'+baseVersion)return;versionListKey=k;
+ const select=$('editorVersion');select.replaceChildren(...h.versions.map(v=>new Option('v'+v.n+' · '+v.stage,v.n)));select.value=baseVersion;
+ select.onchange=run(async()=>{const n=Number(select.value);await track('切换版本前存档');location.assign(route('editor',activeDoc,n))})
+}
+function editorMenu(e){
+ e.preventDefault();const root=body(),sel=doc().getSelection(),img=e.target.closest('img');
+ const chosen=sel.rangeCount&&root.contains(sel.anchorNode)&&!sel.isCollapsed?sel.getRangeAt(0).cloneRange():null;
+ const paragraph=e.target.closest('p,h1,h2,h3,li')||e.target;
+ const target=img||paragraph;
+ function path(node){const a=[];while(node&&node!==root){a.unshift(Array.prototype.indexOf.call(node.parentNode.childNodes,node));node=node.parentNode}return a.join('/')}
+ const quote=chosen?.toString()||target.textContent.trim();
+ const anchor=img?'图片 #'+([...root.querySelectorAll('img')].indexOf(img)+1)+' · '+path(img):chosen?'正文节点 '+path(chosen.startContainer)+':'+chosen.startOffset+' → '+path(chosen.endContainer)+':'+chosen.endOffset:'段落节点 '+path(target);
+ const makeTask=async copy=>{
+  const note=prompt('希望如何修改这一处？')?.trim();if(!note)return;
+  if(note.length>3500)throw Error('修改要求请控制在 3500 字以内');
+  const v=await track('局部修改起点'),original=img?(img.alt||'正文图片'):quote;
+  const excerpt=original.length>1800?original.slice(0,900)+'〔中间省略〕'+original.slice(-900):original;
+  const text=['请仅修改以下位置，保留文稿其他部分。',v.doc+' @v'+v.n,'位置以编辑器正文为根，路径按 childNodes 从 0 编号。',anchor,'原文或图片说明：'+excerpt,'修改要求：'+note].join('\n');
+  const j=await post('/api/edit-request',{doc:v.doc,base:v.n,note:text});
+  if(copy){const handoff=text+'\n通过同一工作室的 xiumi-wechat MCP 调用 read_edit_request 读取 '+j.id+'，完成后用 finish_edit_request 提交新版本。';
+   try{await navigator.clipboard.writeText(handoff);toast('已复制局部修改任务 '+j.id)}catch{agentReceipt({...j,note:text})}
+  }else agentReceipt({...j,note:text})
+ };
+ const pos=frame.getBoundingClientRect(),items=[['全选正文文字',()=>{const r=doc().createRange();r.selectNodeContents(root);frame.contentWindow.focus();sel.removeAllRanges();sel.addRange(r);remember()}]];
+ if(img)items.unshift(['替换这张图片',()=>{pick(img);$('picture').click()}]);else if(quote)items.push(['复制文字',()=>navigator.clipboard.writeText(quote)]);
+ if(img||quote)items.push(['请求 AI 修改此处',()=>makeTask(false)],['复制局部任务给其他 AI',()=>makeTask(true)]);
+ contextActions(pos.left+e.clientX,pos.top+e.clientY,items)
+}
