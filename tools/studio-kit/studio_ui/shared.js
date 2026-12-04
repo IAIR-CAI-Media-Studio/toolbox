@@ -48,9 +48,10 @@ function sessionShelf(){
 sessionShelf();
 
 function contextActions(x,y,items){
- document.getElementById('contextActions')?.remove();
+ contextActions.dismiss?.();
  const menu=document.createElement('div');menu.id='contextActions';menu.setAttribute('role','menu');document.body.append(menu);
- const close=()=>{menu.remove();document.removeEventListener('pointerdown',outside,true);window.removeEventListener('blur',close)};
+ const close=()=>{contextActions.dismiss=null;menu.remove();document.removeEventListener('pointerdown',outside,true);window.removeEventListener('blur',close)};
+ contextActions.dismiss=close;
  const outside=e=>{if(!menu.contains(e.target))close()};
  for(const [text,fn] of items){const b=actionButton(text,async()=>{close();await fn()});b.setAttribute('role','menuitem');menu.append(b)}
  menu.style.left=Math.max(2,Math.min(x,innerWidth-menu.offsetWidth-4))+'px';menu.style.top=Math.max(2,Math.min(y,innerHeight-menu.offsetHeight-4))+'px';
