@@ -18,7 +18,7 @@ async function mount(value){observer?.disconnect();selected=null;range=null;$('t
  doc().addEventListener('selectionchange',remember);b.addEventListener('click',e=>{e.preventDefault();pick(e.target.closest('img'));remember()});
  b.addEventListener('input',changed);b.addEventListener('paste',e=>{e.preventDefault();doc().execCommand('insertText',false,e.clipboardData.getData('text/plain'))});
  b.addEventListener('drop',e=>e.preventDefault());observer=new ResizeObserver(()=>{if(!reviewing)frame.style.height=Math.ceil(b.getBoundingClientRect().height+4)+'px'});observer.observe(b);pick(null);outline();edit()}
-async function switchDraft(val){clearTimeout(pending);clearTimeout(idleSave);await track('切换前存档');previous=state();await dbAction('readwrite','previous',previous);activeDoc=val.doc||'';baseVersion=val.parent||0;await mount(val);revision++;rendered=null;await track(val.doc?'恢复上一稿':'建立文稿');}
+async function switchDraft(val){if(!referencePanel.hidden)closeReference();clearTimeout(pending);clearTimeout(idleSave);await track('切换前存档');previous=state();await dbAction('readwrite','previous',previous);activeDoc=val.doc||'';baseVersion=val.parent||0;await mount(val);revision++;rendered=null;await track(val.doc?'恢复上一稿':'建立文稿');}
 function size(){document.documentElement.style.setProperty('--w',$('width').value+'px')}
 function command(cmd,val){edit();restore();doc().execCommand(cmd,false,val);remember();changed()}
 function edit(){reviewing=false}
@@ -41,7 +41,7 @@ async function init(){db=await new Promise((ok,no)=>{let r=indexedDB.open('jiant
  let v=cached||await request('/api/start');
  if(q.has('new'))v={title:'未命名图文',html:'<section><p>在这里开始写作。</p></section>'};
  else if(id && !(cached?.doc===id && n && cached.parent===n)){v=await request('/api/version/'+encodeURIComponent(id)+'/'+n);v.parent=v.n}
- activeDoc=v.doc||'';baseVersion=v.parent||0;await mount(v);bindHistory();await track('建立文稿');badge()}
+ activeDoc=v.doc||'';baseVersion=v.parent||0;await mount(v);bindHistory();await track('建立文稿');badge();const pinned=sessionStorage.getItem('reference:'+activeDoc);if(pinned)await openReference(JSON.parse(pinned))}
 $('width').onchange=()=>{size();changed()};$('title').oninput=changed;
 document.querySelectorAll('[data-cmd]').forEach(b=>{b.onmousedown=e=>e.preventDefault();b.onclick=()=>command(b.dataset.cmd)});
 $('fontsize').onchange=e=>{const size=e.target.value;if(!size)return;command('fontSize','7');for(const el of body().querySelectorAll('font[size="7"]')){el.removeAttribute('size');el.style.fontSize=size+'px'}changed();e.target.value=''};
@@ -64,7 +64,10 @@ async function refreshVersions(){const k=activeDoc+'/'+baseVersion;if(!activeDoc
 }
 function editorMenu(e){
  e.preventDefault();const root=body(),sel=doc().getSelection(),img=e.target.closest('img');
- const chosen=sel.rangeCount&&root.contains(sel.anchorNode)&&!sel.isCollapsed?sel.getRangeAt(0).cloneRange():null;
+ const selection=sel.rangeCount&&!sel.isCollapsed?sel.getRangeAt(0):null;
+ const onSelection=selection&&root.contains(selection.commonAncestorContainer)&&
+  ([...selection.getClientRects()].some(r=>e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)||e.button!==2);
+ const chosen=onSelection?selection.cloneRange():null;
  const paragraph=e.target.closest('p,h1,h2,h3,li')||e.target;
  const target=img||paragraph;
  function path(node){const a=[];while(node&&node!==root){a.unshift(Array.prototype.indexOf.call(node.parentNode.childNodes,node));node=node.parentNode}return a.join('/')}
@@ -86,3 +89,54 @@ function editorMenu(e){
  if(img||quote)items.push(['请求 AI 修改此处',()=>makeTask(false)],['复制局部任务给其他 AI',()=>makeTask(true)]);
  contextActions(pos.left+e.clientX,pos.top+e.clientY,items)
 }
+
+const referencePanel=$('referencePanel'),referenceKind=$('referenceKind'),referenceItem=$('referenceItem'),referenceVersion=$('referenceVersion');
+let referenceTurn=0;
+function showReference(open){
+ referencePanel.hidden=!open;$('comparison').classList.toggle('withReference',open);
+ $('toggleReference').setAttribute('aria-expanded',String(open));
+}
+function closeReference(){
+ referenceTurn++;showReference(false);$('referenceFrame').removeAttribute('srcdoc');sessionStorage.removeItem('reference:'+activeDoc)
+}
+async function loadReference(level='source',preferred={}){
+ const turn=++referenceTurn,kind=referenceKind.value,isArticle=kind==='article',status=$('referenceStatus'),preview=$('referenceFrame');
+ const live=()=>turn===referenceTurn&&!referencePanel.hidden;
+ status.textContent='正在载入参考…';preview.removeAttribute('srcdoc');referenceVersion.hidden=!isArticle;
+ try{
+  if(level==='source'){
+   referenceItem.replaceChildren();referenceVersion.replaceChildren();
+   const list=await request(isArticle?'/api/manuscripts':'/api/library');if(!live())return;
+   for(const item of list){
+    const label=isArticle?item.title+' · '+item.doc:(item.goods_id?'#'+item.goods_id+' · ':'')+(item.title||item.name||item.template);
+    referenceItem.add(new Option(label,isArticle?item.doc:item.template))
+   }
+   const wanted=preferred.item||(isArticle?activeDoc:'');
+   if([...referenceItem.options].some(o=>o.value===wanted))referenceItem.value=wanted;
+  }
+  const item=referenceItem.value;
+  if(!item){status.textContent=isArticle?'暂无可参考的文稿':'暂无已获取模板，可从秀米模板库选择模板并在参考栏打开。';return}
+  if(isArticle&&level!=='version'){
+   referenceVersion.replaceChildren();
+   const h=await request('/api/history/'+encodeURIComponent(item));if(!live())return;
+   for(const v of h.versions)referenceVersion.add(new Option('v'+v.n+' · '+v.stage,v.n));
+   const target=h.versions.find(v=>v.n===Number(preferred.version))||
+    (item===activeDoc&&h.versions.find(v=>v.n<baseVersion))||h.versions[0];
+   if(!target){status.textContent='此文稿暂无可参考的版本';return}
+   referenceVersion.value=target.n;
+  }
+  const version=isArticle?referenceVersion.value:'';
+  const result=await request(isArticle?'/api/version/'+encodeURIComponent(item)+'/'+version:'/api/templates/'+encodeURIComponent(item));
+  if(!live())return;
+  let markup=result.html;
+  if(isArticle){const title=document.createElement('h1');title.textContent=result.title;title.style.cssText='margin:0;padding:14px 12px;border-bottom:1px solid #eee5db;font:600 16px/1.5 system-ui';markup=title.outerHTML+markup}
+  preview.srcdoc=shell(markup);status.textContent='';sessionStorage.setItem('reference:'+activeDoc,JSON.stringify({kind,item,version}));
+ }catch(err){if(live())status.textContent=err.message}
+}
+function openReference(preferred={}){
+ showReference(true);referenceKind.value=preferred.kind||'article';return loadReference('source',preferred)
+}
+$('toggleReference').onclick=()=>referencePanel.hidden?openReference():closeReference();
+$('closeReference').onclick=closeReference;
+referenceKind.onchange=()=>loadReference();referenceItem.onchange=()=>loadReference('item');referenceVersion.onchange=()=>loadReference('version');
+$('pinTemplate').onclick=()=>{$('choose').close();openReference({kind:'template',item:templateId})};

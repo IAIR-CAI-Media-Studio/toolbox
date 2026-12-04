@@ -49,12 +49,31 @@ sessionShelf();
 
 function contextActions(x,y,items){
  contextActions.dismiss?.();
- const menu=document.createElement('div');menu.id='contextActions';menu.setAttribute('role','menu');document.body.append(menu);
- const close=()=>{contextActions.dismiss=null;menu.remove();document.removeEventListener('pointerdown',outside,true);window.removeEventListener('blur',close)};
+ const menu=document.createElement('div');
+ menu.id='contextActions';menu.tabIndex=-1;menu.setAttribute('role','menu');document.body.append(menu);
+ const listeners=new AbortController(),options={capture:true,signal:listeners.signal};
+ const close=()=>{listeners.abort();menu.remove();contextActions.dismiss=null};
  contextActions.dismiss=close;
  const outside=e=>{if(!menu.contains(e.target))close()};
- for(const [text,fn] of items){const b=actionButton(text,async()=>{close();await fn()});b.setAttribute('role','menuitem');menu.append(b)}
- menu.style.left=Math.max(2,Math.min(x,innerWidth-menu.offsetWidth-4))+'px';menu.style.top=Math.max(2,Math.min(y,innerHeight-menu.offsetHeight-4))+'px';
- menu.onkeydown=e=>{if(e.key==='Escape')close();if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const buttons=[...menu.children];buttons[(buttons.indexOf(document.activeElement)+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus()}};
- document.addEventListener('pointerdown',outside,true);window.addEventListener('blur',close);menu.firstElementChild.focus()
+ document.addEventListener('pointerdown',outside,options);
+ // Pointer events inside an iframe do not bubble into the outer document.
+ for(const frame of document.querySelectorAll('iframe')){
+  try{frame.contentDocument?.addEventListener('pointerdown',close,options)}catch{}
+ }
+ window.addEventListener('resize',close,options);
+ window.addEventListener('blur',close,{signal:listeners.signal});
+ document.addEventListener('scroll',close,options);
+ for(const [text,fn] of items){
+  const b=actionButton(text,async()=>{close();await fn()});b.setAttribute('role','menuitem');b.tabIndex=-1;
+  b.onpointermove=()=>{if(document.activeElement!==b)b.focus({preventScroll:true})};menu.append(b)
+ }
+ menu.style.left=Math.max(4,Math.min(x+2,innerWidth-menu.offsetWidth-4))+'px';
+ menu.style.top=Math.max(4,Math.min(y+2,innerHeight-menu.offsetHeight-4))+'px';
+ menu.onkeydown=e=>{
+  if(e.key==='Escape'||e.key==='Tab'){close();return}
+  if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;
+  e.preventDefault();const buttons=[...menu.children],i=buttons.indexOf(document.activeElement);
+  buttons[(i<0?(e.key==='ArrowDown'?0:buttons.length-1):(i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length)].focus({preventScroll:true})
+ };
+ menu.focus({preventScroll:true})
 }
