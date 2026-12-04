@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>图文校样台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f3ef;color:#252c2b;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}header{background:#fff;border-bottom:1px solid #d2d5ce;padding:19px clamp(16px,5vw,80px);display:flex;align-items:center;gap:24px}header strong{white-space:nowrap;font-size:16px}header strong:before{content:"";display:inline-block;width:10px;height:16px;border:2px solid #176050;border-radius:3px;margin-right:9px;vertical-align:-3px}h1{font-size:16px;font-weight:500;margin:0;border-left:1px solid #cdd1cc;padding-left:24px}.controls{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding:16px clamp(16px,5vw,80px);background:#fff;border-bottom:1px solid #d2d5ce}button,select{font:inherit;cursor:pointer;border-radius:6px}select{padding:6px;color:inherit;border:1px solid #b7bfba;background:white}.modes{display:inline-flex;padding:3px;background:#eeefeb;border-radius:8px}.modes button{border:0;padding:5px 13px;background:transparent;color:#33433c}.modes button[aria-pressed=true]{background:#24594c;color:white}.progress{margin-left:auto;display:flex;align-items:center;gap:8px}input{accent-color:#24594c;max-width:22vw}output{font-variant-numeric:tabular-nums;min-width:4ch}.stage{display:flex;align-items:flex-start;justify-content:center;gap:clamp(10px,3vw,46px);padding:20px 14px 0}.pane{width:var(--device,390px);min-width:0}.caption{display:flex;justify-content:space-between;align-items:center;margin:0 3px 8px}.caption strong{font-size:14px}.caption small{color:#58655e}.screen{height:clamp(280px,calc(100dvh - 232px),800px);overflow:auto;scrollbar-width:none;border-radius:17px;background:white;box-shadow:0 0 0 1px #a1aaa3,0 7px 22px #20332c15}.screen img{display:block;width:100%;height:auto}.night{background:#151515}.screen:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #417aa6;outline-offset:2px}footer{text-align:center;color:#57645d;padding:15px;font-size:12px}[hidden]{display:none!important}@media(max-width:670px){header{display:block;padding:10px 14px}h1{border:0;padding:2px 0 0;font-size:14px}.controls{padding:9px 12px;gap:8px 12px}.progress{margin-left:0}.stage{padding:12px 8px 0;gap:8px}.screen{border-radius:9px;height:calc(100dvh - 240px);min-height:240px}.caption small{font-size:10px}}
+</style>
+<header><strong>图文校样台</strong><h1></h1></header>
+<main><div class="controls"><label>手机宽度 <select id="width"></select></label>
+<div class="modes" role="group" aria-label="预览主题"><button data-mode="light">浅色</button><button data-mode="dark">深色</button><button data-mode="both">明暗对照</button></div>
+<label class="progress">阅读位置 <input type="range" id="position" min="0" max="100" value="0"><output id="percent">0%</output></label></div>
+<div class="stage" id="stage"></div></main><footer>手机宽度按 CSS 像素计算 · 深色为 Chromium 自动改色模拟</footer>
+<script type="application/json" id="data">__REVIEW_DATA__</script>
+<script>
+const data=JSON.parse(document.querySelector('#data').textContent);
+document.querySelector('h1').textContent=data.title;
+const widthSelect=document.querySelector('#width'), stage=document.querySelector('#stage'), slider=document.querySelector('#position');
+for(const w of Object.keys(data.views))widthSelect.add(new Option(w+' px',w));
+widthSelect.value=data.defaultWidth;
+let mode=innerWidth<=670?'light':'both', fraction=0, version=0;
+const panes=['light','dark'].map((theme,i)=>{
+  const pane=document.createElement('section'), caption=document.createElement('div'),screen=document.createElement('div'),img=new Image();
+  pane.className='pane';caption.className='caption';caption.innerHTML=i?'<strong>深色</strong><small>自动改色</small>':'<strong>浅色</strong><small>标准配色</small>';
+  screen.className='screen'+(i?' night':'');screen.tabIndex=0;screen.setAttribute('aria-label',i?'深色文章预览':'浅色文章预览');img.alt=data.title+' · '+(i?'深色':'浅色')+'完整长图';
+  screen.append(img);pane.append(caption,screen);stage.append(pane);
+  screen.addEventListener('scroll',()=>{if(pane.hidden)return;const max=screen.scrollHeight-screen.clientHeight;if(max>0 && Math.abs(screen.scrollTop-fraction*max)>1.5)seek(screen.scrollTop/max)});
+  return {theme,pane,screen,img};
+});
+function seek(value){fraction=Math.min(1,Math.max(0,value));slider.value=Math.round(fraction*100);document.querySelector('#percent').value=slider.value+'%';for(const {pane,screen} of panes)if(!pane.hidden)screen.scrollTop=fraction*(screen.scrollHeight-screen.clientHeight)}
+function show(){for(const p of panes)p.pane.hidden=mode!=='both' && mode!==p.theme;for(const b of document.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode));seek(fraction)}
+async function resize(){const seq=++version;stage.style.setProperty('--device',widthSelect.value+'px');for(const p of panes)p.img.src=data.views[widthSelect.value][p.theme];await Promise.all(panes.map(p=>p.img.decode()));if(seq===version)show()}
+slider.oninput=()=>seek(slider.value/100);widthSelect.onchange=resize;
+for(const b of document.querySelectorAll('[data-mode]'))b.onclick=()=>{mode=b.dataset.mode;show()};
+window.addEventListener('resize',()=>seek(fraction));show();resize();
+</script></html>

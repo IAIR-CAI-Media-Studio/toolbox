@@ -1,0 +1,11 @@
+workspace = "./data"
+# starter_article = "./assets/welcome.html"
+# browser_profile = "./private/profile"
+# browser_channel = "msedge"
+# host = "0.0.0.0"
+# port = 8876
+# public_origin = "https://studio.example.org"
+[agents]
+# claude = "./bin/claude"
+[terminals]
+# codex = "https://terminal.example.org/codex"
