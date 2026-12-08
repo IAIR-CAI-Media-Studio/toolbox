@@ -9,7 +9,7 @@ description: 在笺台工作室通过 xiumi-wechat MCP 处理公众号图文、�
 
 使用 search_xiumi_templates 查找与题材和图片数量匹配的免费模板，再用 fetch_xiumi_template 获取选中的模板。记录商品编号。对照 inspect_template 查看标题、正文、图组及卡片能承载的内容。
 
-迁移已有稿件时，以目标模板的组件为骨架。对指定模板的修改请求，用 inspect_migration 清点原稿文字和配图，再用 migrate_template 将它们填入目标槽位。图少时选文字卡或日程模块。新稿可用 compose_article。核对原文的时间、联系方式、数字和图片，清除模板样本文字。
+迁移已有稿件时，以目标模板的组件为骨架。对指定模板的修改请求，用 inspect_migration 清点原稿文字和配图，再用 fill_template_copy 克隆完整模板，按选择器在原位逐项替换；保留模板根底图、版头、各层卡片和装饰，明确省略的样例模块。校样时与原模板对照。图少时选文字卡或日程模块。新稿可用 compose_article。核对原文的时间、联系方式、数字和图片，清除模板样本文字。
 
 用 review_mobile_proof 查看整篇明暗校样，重点读首屏、章节交界、长段落和联系方式；用 render_article 输出指定手机宽度的长图。发现裁切、图框空白或层级混乱时，改后复查。首稿实验应先冻结原始产物并单独记录验收结果。
 

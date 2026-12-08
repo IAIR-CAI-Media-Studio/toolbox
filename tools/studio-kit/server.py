@@ -295,6 +295,50 @@ def inspect_migration(request_id:str)->dict:
 
 
 @mcp.tool()
+def fill_template_copy(template: str, doc: str, version: int, edits: list[dict], omit: list[str]) -> dict:
+    """Clone the entire target. omit selects explicit surplus modules by CSS before editing. Each edit selects a unique element with selector and replaces its ordered nonblank texts via texts and/or an img via source_image (zero-based img index in the source version). All other DOM, CSS and graphics remain intact."""
+    source = archive.revision(ROOT, doc, version)
+    source_images = parse(load("articles", source["article"], "article.html")).main.select("img")
+    root = parse(load("templates", template, "template.html")).section
+    for selector in omit:
+        matched = root.select(selector)
+        if not matched:
+            raise ValueError("No module matches " + selector)
+        for node in matched:
+            node.decompose()
+    for edit in edits:
+        matches = root.select(edit["selector"])
+        if len(matches) != 1:
+            raise ValueError("Expected one slot: " + edit["selector"])
+        node = matches[0]
+        if "texts" in edit:
+            slots = text_slots(node)
+            if len(slots) != len(edit["texts"]):
+                raise ValueError("Text slot count differs: " + edit["selector"])
+            for slot, value in zip(slots, edit["texts"]):
+                slot.replace_with(value)
+        if "source_image" in edit:
+            index = edit["source_image"]
+            if node.name != "img" or not 0 <= index < len(source_images):
+                raise ValueError("Invalid source or target image")
+            for attr in ("src", "alt", "data-w", "data-ratio"):
+                node.attrs.pop(attr, None)
+                if attr in source_images[index].attrs:
+                    node[attr] = source_images[index][attr]
+    old = parse(load("articles", source["article"], "article.html"))
+    old.main.clear()
+    old.main.append(root)
+    html = str(old)
+    ident = hashlib.sha256(html.encode()).hexdigest()[:32]
+    folder = directory("articles", ident)
+    folder.mkdir(parents=True, exist_ok=True)
+    temp = folder / uuid.uuid4().hex
+    temp.write_text(html, encoding="utf8")
+    temp.replace(folder / "article.html")
+    return {"article": ident, "html": str(folder / "article.html")}
+
+
+@mcp.tool()
 def migrate_template(request_id:str, layout:list[dict])->dict:
     """Build exclusively from requested target blocks. Each row: index, texts (ordered source index lists per target text slot), photo (optional source image index replacing target JPG photography including CSS). Empty slots drop sample text. Returns article for review."""
     job=archive.task(ROOT,request_id)
