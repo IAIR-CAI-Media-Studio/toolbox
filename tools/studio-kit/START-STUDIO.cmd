@@ -7,7 +7,7 @@ if not exist ".venv\Scripts\python.exe" (
   python -m venv .venv
   if errorlevel 1 goto failed
 )
-".venv\Scripts\python.exe" -c "import fastapi,uvicorn,mcp,httpx,bs4,playwright,filelock,PIL" >nul 2>&1
+".venv\Scripts\python.exe" -c "import fastapi,uvicorn,mcp,httpx,bs4,playwright,filelock,PIL,mammoth" >nul 2>&1
 if errorlevel 1 (
   ".venv\Scripts\python.exe" -m pip install -r requirements.txt
   if errorlevel 1 goto failed

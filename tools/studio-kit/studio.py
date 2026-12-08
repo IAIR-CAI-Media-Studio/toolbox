@@ -1,4 +1,6 @@
 """Local Xiumi editing workbench. Run python studio.py and open the printed URL."""
+import io
+import zipfile
 import base64
 import secrets
 import kit_config as kit
@@ -19,7 +21,7 @@ from urllib.parse import urlsplit
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import Response, FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -97,6 +99,57 @@ def clean(html):
             if not url.startswith(("#","https://","mailto:")):
                 del tag[attr]
     return str(doc)
+
+
+def word_html(raw):
+    import mammoth
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive_file:
+            entries = archive_file.infolist()
+            if len(entries)>4000 or sum(i.file_size for i in entries)>96_000_000:
+                raise ValueError("Word 文档解压后过大，请拆分后导入")
+            if "word/document.xml" not in archive_file.namelist():
+                raise ValueError("请选择有效的 Word .docx 文档")
+        result = mammoth.convert_to_html(io.BytesIO(raw), external_file_access=False,
+                                         include_embedded_style_map=False)
+    except (zipfile.BadZipFile, KeyError) as exc:
+        raise ValueError("文件损坏或格式不符，请用 Word 另存为 .docx") from exc
+    if len(result.value)>31_900_000:
+        raise ValueError("内嵌图文超过工作台容量，请压缩图片或拆分文稿")
+    html = clean(result.value)
+    if not html.strip():
+        raise ValueError("文档没有可导入的正文或内嵌图片")
+    return {"html":html, "warnings":[m.message for m in result.messages]}
+
+
+@app.post("/api/import-word")
+async def import_word(request: Request):
+    from starlette.concurrency import run_in_threadpool
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>24_000_000:
+            raise HTTPException(413,"Word 文件超过 24 MB")
+        raw.extend(chunk)
+    return await run_in_threadpool(word_html, raw)
+
+
+@app.get("/api/article-package/{ident}")
+def article_package(ident: str):
+    markup = core.load("articles",ident,"article.html")
+    doc = core.parse(markup)
+    types = {"jpeg":"jpg","png":"png","gif":"gif","webp":"webp","svg+xml":"svg","bmp":"bmp","tiff":"tiff"}
+    out = io.BytesIO()
+    seen = set()
+    with zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED) as bundle:
+        bundle.writestr("article.html",markup)
+        for idx, img in enumerate(doc.select("main img[src]"),1):
+            src = img["src"]
+            header, sep, payload = src.partition(",")
+            ext = types.get(header.removeprefix("data:image/").removesuffix(";base64").lower())
+            if sep and ext and header.endswith(";base64") and src not in seen:
+                bundle.writestr(f"images/{idx:03d}.{ext}",base64.b64decode(payload))
+                seen.add(src)
+    return Response(out.getvalue(),media_type="application/zip")
 
 
 @app.get("/api/start")

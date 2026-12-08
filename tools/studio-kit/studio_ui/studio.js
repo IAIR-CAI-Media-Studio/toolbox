@@ -26,7 +26,7 @@ async function snapshot(){await track('预览或导出');const v=state(),id=awai
 async function images(){if(rendered && rendered.rev===revision)return rendered;const rev=revision,s=await snapshot(),r=await post('/api/render/'+s.id+'/'+s.width);const result={...r,...s,rev};if(rev===revision)rendered=result;return result}
 function download(url,name){const a=document.createElement('a');a.href=url;a.download=name;a.click()}
 async function copy(){const v=state();const html=new Blob([v.html],{type:'text/html'}),text=new Blob([body().innerText],{type:'text/plain'});await navigator.clipboard.write([new ClipboardItem({'text/html':html,'text/plain':text})]);await track('复制导出');toast('正文已复制，可粘贴到公众号编辑器')}
-async function output(kind){if(kind==='copy')await copy();else{toast('正在准备导出…');const v=state(),s=kind==='html'?await snapshot():await images();download(s[kind],v.title+({html:'.html',light:'-浅色.png',dark:'-深色.png',zip:'-分段.zip'})[kind]);toast('已开始下载')}$('exports').close()}
+async function output(kind){if(kind==='copy')await copy();else if(kind==='bundle'){const s=await snapshot();download('/api/article-package/'+s.id,state().title+'-图文.zip');toast('已开始下载图文素材包')}else{toast('正在准备导出…');const v=state(),s=kind==='html'?await snapshot():await images();download(s[kind],v.title+({html:'.html',light:'-浅色.png',dark:'-深色.png',zip:'-分段.zip'})[kind]);toast('已开始下载')}$('exports').close()}
 function tab(template){$('templates').hidden=!template;$('format').hidden=template;$('formatTab').setAttribute('aria-pressed',!template);$('templateTab').setAttribute('aria-pressed',template)}
 let listVersion=0;
 async function list(useOnline){online=useOnline;const turn=++listVersion;$('searchbar').hidden=!online;$('paging').hidden=true;const root=$('results');root.textContent='加载中…';let data;try{data=online?await request('/api/catalog?q='+encodeURIComponent($('query').value)+'&page='+page+'&order='+$('order').value):await request('/api/library')}catch(e){if(turn===listVersion)root.textContent=e.message;return}if(turn!==listVersion)return;root.replaceChildren();
@@ -53,7 +53,14 @@ document.querySelectorAll('.close').forEach(b=>b.onclick=()=>b.closest('dialog')
 $('formatTab').onclick=()=>tab(false);$('templateTab').onclick=()=>{tab(true);list(online)};$('local').onclick=()=>list(false);$('online').onclick=()=>{page=0;list(true)};$('search').onclick=$('online').onclick;$('query').onkeydown=e=>{if(e.key==='Enter')$('search').click()};$('prev').onclick=()=>{page--;list(true)};$('next').onclick=()=>{page++;list(true)};$('login').onclick=run(async()=>toast((await post('/api/connect')).next));
 $('block').onchange=sample;$('insertBlock').onclick=()=>{const wrap=templateDoc.cloneNode(false);wrap.append(block().cloneNode(true));$('choose').close();command('insertHTML',wrap.outerHTML)};$('useTemplate').onclick=run(async()=>{await switchDraft({title:templateTitle,html:templateDoc.outerHTML});$('choose').close()});
 $('newDoc').onclick=()=>$('fresh').showModal();$('confirmNew').onclick=run(async()=>{await switchDraft({title:'未命名图文',html:'<section><p>在这里开始写作。</p></section>'});$('fresh').close()});
-$('import').onchange=run(async e=>{const f=e.target.files[0];if(!f)return;e.target.value='';if(f.size>24000000)throw Error('HTML 文件超过 24 MB');const d=new DOMParser().parseFromString(await f.text(),'text/html');d.querySelectorAll('script,style,iframe,object,embed,form,meta,base,link,button').forEach(n=>n.remove());d.querySelectorAll('*').forEach(n=>[...n.attributes].forEach(a=>{if(a.name.startsWith('on'))n.removeAttribute(a.name)}));await switchDraft({title:d.title||f.name,html:(d.querySelector('#article')||d.body).innerHTML})});
+$('import').onchange=run(async e=>{const f=e.target.files[0];if(!f)return;e.target.value='';if(f.size>24000000)throw Error('文件超过 24 MB');
+ if(/\.docx$/i.test(f.name)){
+  toast('正在导入 Word 图文…');
+  const res=await request('/api/import-word',{method:'POST',body:f});
+  await switchDraft({title:f.name.replace(/\.docx$/i,'').slice(0,300)||'Word 图文',html:res.html});
+  toast(res.warnings.length?'已导入，部分 Word 格式可能已简化，请核对图文':'Word 图文已导入');return
+ }
+ const d=new DOMParser().parseFromString(await f.text(),'text/html');d.querySelectorAll('script,style,iframe,object,embed,form,meta,base,link,button').forEach(n=>n.remove());d.querySelectorAll('*').forEach(n=>[...n.attributes].forEach(a=>{if(a.name.startsWith('on'))n.removeAttribute(a.name)}));await switchDraft({title:d.title||f.name,html:(d.querySelector('#article')||d.body).innerHTML})});
 run(init)();
 
 let versionListKey='';
