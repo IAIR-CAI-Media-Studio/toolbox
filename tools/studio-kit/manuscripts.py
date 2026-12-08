@@ -15,6 +15,7 @@ def store(root):
         CREATE TABLE IF NOT EXISTS versions(doc TEXT,n INTEGER,parent INTEGER,article TEXT,title TEXT,
         stage TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(doc,n));
         CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,doc TEXT,base INTEGER,note TEXT,template TEXT,result INTEGER);
+        CREATE TABLE IF NOT EXISTS archived_docs(doc TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS trash(doc TEXT,n INTEGER,PRIMARY KEY(doc,n));
         CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,state TEXT);
         """)
@@ -27,9 +28,9 @@ def store(root):
         db.close()
 
 
-def document_list(root):
+def document_list(root, archived=False):
     with store(root) as db:
-        return [dict(x) for x in db.execute("SELECT v.* FROM docs d JOIN versions v ON d.id=v.doc AND d.head=v.n ORDER BY v.created DESC,v.rowid DESC")]
+        return [dict(x) for x in db.execute("SELECT v.* FROM docs d JOIN versions v ON d.id=v.doc AND d.head=v.n WHERE EXISTS(SELECT 1 FROM archived_docs a WHERE a.doc=d.id)=? ORDER BY v.created DESC,v.rowid DESC",(int(archived),))]
 
 
 def revision(root,doc,n=0):

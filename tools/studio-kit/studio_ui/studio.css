@@ -15,3 +15,5 @@ aside.session-shelf{position:fixed;z-index:5;left:0;bottom:18px;top:auto;padding
 #contextActions button:focus{background:var(--tint);color:var(--ink)}
 @media(max-width:1050px){#comparison.withReference{display:flex;flex-direction:column}#referencePanel{position:static;width:min(100%,var(--w,390px));margin:auto}#referenceFrame{height:32vh}}
 @media(min-width:1051px) and (max-width:1400px){main:has(.withReference){grid-template-columns:minmax(0,1fr) 245px}main:has(.withReference) .outline{grid-column:1/-1;display:flex;position:static;padding:4px 12px;gap:8px}main:has(.withReference) .outline :is(h2,hr,#outline){display:none}main:has(.withReference) .outline :is(button,.link){width:auto}}
+
+.docActionsRow{display:flex;align-items:center;border-top:1px solid var(--line);gap:8px}.docActionsRow .manuscriptRow{flex:1;min-width:0;overflow-wrap:anywhere;border:0}.docActionsRow>button{flex:none}#archiveView{margin-top:8px}

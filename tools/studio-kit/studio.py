@@ -252,8 +252,22 @@ def checkpoint(data: Checkpoint):
 
 
 @app.get("/api/manuscripts")
-def manuscripts():
-    return archive.document_list(core.ROOT)
+def manuscripts(archived: bool=False):
+    return archive.document_list(core.ROOT, archived)
+
+
+@app.post("/api/manuscripts/{doc}/{action}")
+def archive_document(doc: str, action: str):
+    with archive.store(core.ROOT) as db:
+        if not db.execute("SELECT 1 FROM docs WHERE id=?",(doc,)).fetchone():
+            raise HTTPException(404,"找不到文稿")
+        if action=="archive":
+            db.execute("INSERT OR IGNORE INTO archived_docs VALUES(?)",(doc,))
+        elif action=="recover":
+            db.execute("DELETE FROM archived_docs WHERE doc=?",(doc,))
+        else:
+            raise HTTPException(404)
+    return {"ok":True}
 
 
 @app.get("/api/history/{doc}")
