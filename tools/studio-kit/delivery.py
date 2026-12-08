@@ -29,7 +29,7 @@ def export_sections(html, width):
     if not 320 <= width <= 650:
         raise ValueError("Use a logical width between 320 and 650 pixels")
     html = html.resolve(strict=True)
-    folder = html.parent / f"review-v3-{width}"
+    folder = html.parent / f"review-v4-{width}"
     with FileLock(str(folder) + ".lock", timeout=120):
         if not (folder / "manifest.json").exists():
             with tempfile.TemporaryDirectory(dir=html.parent) as tmp:
@@ -78,16 +78,27 @@ def render(html, output, width, scheme):
             raise ValueError("Article overflows the selected mobile width")
         findings = page.locator("#article").evaluate("""root => {
           const issues = [];
+          let narrowImageCards=0;
           for (const el of root.querySelectorAll('p,h1,h2,h3')) {
             const text=el.innerText.trim(), style=getComputedStyle(el), box=el.getBoundingClientRect();
             if (!text || !box.height) continue;
             const range=document.createRange();range.selectNodeContents(el);
             const lines=new Set([...range.getClientRects()].filter(r=>r.width>0).map(r=>Math.round(r.top))).size;
             const note=reason=>issues.push({reason,text:text.slice(0,64),lines,y:Math.round(box.top)});
+            if(text.length>=20 && lines>=2 && parseFloat(style.fontSize)<14)note('连续正文在手机上小于 14px');
+            if(text.length>=20 && lines>=2){
+              let group=el.parentElement;
+              while(group && group!==root && !group.querySelector('img'))group=group.parentElement;
+              if(group && group!==root && group.querySelectorAll('img').length===1){
+                const pic=group.querySelector('img').getBoundingClientRect();
+                if(pic.width>35 && pic.width<root.clientWidth*.5 && pic.top<box.bottom && pic.bottom>box.top)narrowImageCards++;
+              }
+            }
             if(style.textAlign==='center' && lines>=4 && text.length>=45)note('长段落连续多行居中');
             if(lines>=4 && text.length>=65 && /^[A-Z0-9 ,.‘’!?—:;-]+$/.test(text) && parseFloat(style.fontSize)>=14)note('大段全大写英文接近正文字号');
             if(el.scrollWidth>el.clientWidth+2 && ['hidden','clip'].includes(style.overflowX))note('文字被容器横向裁切');
           }
+          if(narrowImageCards>=6)issues.push({reason:'多段正文反复搭配侧边小图，请复核卡片节奏',count:narrowImageCards});
           return issues;
         }""")
         (output / (scheme+"-layout.json")).write_text(json.dumps(findings,ensure_ascii=False),encoding="utf8")

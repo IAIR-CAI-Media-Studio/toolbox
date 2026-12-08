@@ -165,7 +165,7 @@ def save(article: Article):
 def render(ident: str, width: int):
     path = core.directory("articles",ident)/"article.html"
     export_sections(path,width)
-    prefix = f"/files/{ident}/review-v3-{width}/"
+    prefix = f"/files/{ident}/review-v4-{width}/"
     return {key:prefix+filename for key,filename in (("light","light.png"),("dark","dark.png"),("zip","sections.zip"))}
 
 
@@ -177,7 +177,7 @@ def desk(ident: str, width: int):
 
 @app.get("/files/{ident}/{asset:path}")
 def file(ident: str, asset: str):
-    if not re.fullmatch(r"article\.html|review-desk-\d{3}\.html|review-v3-\d{3}/(?:light\.png|dark\.png|sections\.zip)",asset):
+    if not re.fullmatch(r"article\.html|review-desk-\d{3}\.html|review-v[34]-\d{3}/(?:light\.png|dark\.png|sections\.zip)",asset):
         raise HTTPException(404)
     path = core.directory("articles",ident) / asset
     if not path.is_file():
@@ -327,13 +327,13 @@ def dispatch(ident: str, agent: str="codex"):
                       "-c",alias+"args="+json.dumps([str(HERE/"server.py")]),
                       "-c",alias+"env.XIUMI_WORKSPACE="+json.dumps(str(core.ROOT)),
                       "-"]
-                prompt=f"使用 jiantai 的 read_edit_request 读取 {ident}。按请求编辑文稿，可用 import_template 导入源 HTML、inspect_template、compose_article，再用 finish_edit_request 提交。有目标模板时先用 inspect_migration 提取起始稿文字与图片，按语义分配至新模板的标题、正文和图组，用 migrate_template 从目标组件构建全篇；不得沿用旧正文只改色或替换开头。提交前调用 review_mobile_proof 看完整明暗分屏图，逐屏查正文对齐、翻译层级、拥挤标题、图文留白、重复与占位。修正后重新看最终版本。保留图文两侧页边距。只处理此请求。"
+                prompt=f"使用 jiantai 的 read_edit_request 读取 {ident}。按请求编辑文稿，可用 import_template 导入源 HTML、inspect_template、compose_article，再用 finish_edit_request 提交。有目标模板时先用 inspect_migration 提取起始稿文字与图片，按语义分配至新模板的标题、正文和图组，用 migrate_template 从目标组件构建全篇；不得沿用旧正文只改色或替换开头。提交前调用 review_mobile_proof 看完整明暗分屏图，逐屏查正文对齐、翻译层级、拥挤标题、图文留白、重复与占位。修正后重新看最终版本。保留图文两侧页边距。自由选版时优先从多套免费模板选取不同用途的组件，先比较封面、组图、短文卡和收尾效果。以手机实际字号逐屏读完，核对每张图的顺序、比例和对应文字。只处理此请求。"
                 if agent=="claude":
                     cfg={"mcpServers":{"jiantai":{"command":sys.executable,"args":[str(HERE/"server.py")],"env":{"XIUMI_WORKSPACE":str(core.ROOT)}}}}
                     config=Path(tmp)/"mcp.json"
                     config.write_text(json.dumps(cfg),encoding="utf8")
                     args=[binary,"-p","--verbose","--output-format","stream-json","--mcp-config",str(config),
-                          "--allowedTools","mcp__jiantai__read_edit_request,mcp__jiantai__inspect_template,mcp__jiantai__inspect_migration,mcp__jiantai__migrate_template,mcp__jiantai__compose_article,mcp__jiantai__import_template,mcp__jiantai__review_mobile_proof,mcp__jiantai__finish_edit_request"]
+                          "--allowedTools","mcp__jiantai__search_xiumi_templates,mcp__jiantai__fetch_xiumi_template,mcp__jiantai__list_templates,mcp__jiantai__read_edit_request,mcp__jiantai__inspect_template,mcp__jiantai__inspect_migration,mcp__jiantai__migrate_template,mcp__jiantai__compose_article,mcp__jiantai__import_template,mcp__jiantai__review_mobile_proof,mcp__jiantai__finish_edit_request"]
                 if agent=="dsh":
                     base=archive.revision(core.ROOT,job["doc"],job["base"])
                     source=core.load("articles",base["article"],"article.html")
